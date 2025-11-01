@@ -1,0 +1,316 @@
+# Kong Declarative Configuration for NMS Gateway
+# This file defines services, routes, consumers, and plugins for the API Gateway
+
+_format_version: "3.0"
+_transform: true
+
+# Services - Define upstream services
+services:
+  - name: nms-backend
+    url: http://nms-backend:8080
+    protocol: http
+    host: nms-backend
+    port: 8080
+    path: /
+    connect_timeout: 60000
+    send_timeout: 60000
+    read_timeout: 60000
+    retries: 5
+    tags:
+      - nms
+      - backend
+
+  - name: nms-northbound
+    url: http://nms-backend:8080
+    protocol: http
+    host: nms-backend
+    port: 8080
+    path: /nbi
+    tags:
+      - nms
+      - northbound
+
+# Routes - Define API routes
+routes:
+  # Authentication routes
+  - name: auth-login
+    service: nms-backend
+    paths:
+      - /api/auth/login
+    methods:
+      - POST
+    strip_path: false
+    tags:
+      - auth
+
+  - name: auth-verify
+    service: nms-backend
+    paths:
+      - /api/auth/verify
+    methods:
+      - POST
+    strip_path: false
+    tags:
+      - auth
+
+  # API Keys routes
+  - name: api-keys-list
+    service: nms-backend
+    paths:
+      - /api/keys
+    methods:
+      - GET
+    strip_path: false
+    tags:
+      - api-keys
+
+  - name: api-keys-create
+    service: nms-backend
+    paths:
+      - /api/keys
+    methods:
+      - POST
+    strip_path: false
+    tags:
+      - api-keys
+
+  - name: api-keys-delete
+    service: nms-backend
+    paths:
+      - /api/keys/:id
+    methods:
+      - DELETE
+    strip_path: false
+    tags:
+      - api-keys
+
+  # Routes management
+  - name: routes-list
+    service: nms-backend
+    paths:
+      - /api/routes
+    methods:
+      - GET
+    strip_path: false
+    tags:
+      - routes
+
+  - name: routes-create
+    service: nms-backend
+    paths:
+      - /api/routes
+    methods:
+      - POST
+    strip_path: false
+    tags:
+      - routes
+
+  - name: routes-update
+    service: nms-backend
+    paths:
+      - /api/routes/:id
+    methods:
+      - PUT
+    strip_path: false
+    tags:
+      - routes
+
+  - name: routes-delete
+    service: nms-backend
+    paths:
+      - /api/routes/:id
+    methods:
+      - DELETE
+    strip_path: false
+    tags:
+      - routes
+
+  # Logs and stats
+  - name: logs-list
+    service: nms-backend
+    paths:
+      - /api/logs
+    methods:
+      - GET
+    strip_path: false
+    tags:
+      - logs
+
+  - name: stats
+    service: nms-backend
+    paths:
+      - /api/stats
+    methods:
+      - GET
+    strip_path: false
+    tags:
+      - stats
+
+  # OAuth2 clients
+  - name: oauth2-clients-list
+    service: nms-backend
+    paths:
+      - /api/oauth2/clients
+    methods:
+      - GET
+    strip_path: false
+    tags:
+      - oauth2
+
+  - name: oauth2-clients-create
+    service: nms-backend
+    paths:
+      - /api/oauth2/clients
+    methods:
+      - POST
+    strip_path: false
+    tags:
+      - oauth2
+
+  # Northbound NMS endpoints
+  - name: nbi-users
+    service: nms-northbound
+    paths:
+      - /nbi/users
+    methods:
+      - GET
+    strip_path: false
+    tags:
+      - northbound
+
+  - name: nbi-devices
+    service: nms-northbound
+    paths:
+      - /nbi/devices
+    methods:
+      - GET
+    strip_path: false
+    tags:
+      - northbound
+
+  - name: nbi-alarms
+    service: nms-northbound
+    paths:
+      - /nbi/alarms
+    methods:
+      - GET
+    strip_path: false
+    tags:
+      - northbound
+
+# Consumers - API users
+consumers:
+  - username: admin-user
+    tags:
+      - admin
+
+  - username: api-client
+    tags:
+      - client
+
+# Plugins - Enable Kong plugins for security and rate limiting
+plugins:
+  # CORS plugin
+  - name: cors
+    config:
+      origins:
+        - "*"
+      methods:
+        - GET
+        - POST
+        - PUT
+        - DELETE
+        - OPTIONS
+      headers:
+        - Accept
+        - Accept-Version
+        - Content-Length
+        - Content-MD5
+        - Content-Type
+        - Date
+        - X-Auth-Token
+        - Authorization
+      expose_headers:
+        - X-Auth-Token
+      credentials: true
+      max_age: 3600
+
+  # Rate limiting plugin
+  - name: rate-limiting
+    config:
+      minute: 1000
+      hour: 10000
+      policy: local
+    tags:
+      - rate-limit
+
+  # JWT plugin for protected routes
+  - name: jwt
+    route: auth-verify
+    config:
+      key_claim_name: kid
+      secret_is_base64: false
+      algorithm: HS256
+    tags:
+      - jwt
+
+  # Request/Response logging
+  - name: http-log
+    config:
+      http_endpoint: http://logging-service:8000/logs
+      method: POST
+      timeout: 1000
+      keepalive: 60000
+    tags:
+      - logging
+
+  # Request size limiting
+  - name: request-size-limiting
+    config:
+      allowed_payload_size: 128
+    tags:
+      - security
+
+  # Response transformer
+  - name: response-transformer
+    config:
+      add:
+        headers:
+          - X-Gateway: Kong
+          - X-API-Version: "1.0"
+    tags:
+      - headers
+
+# ACLs - Access control lists
+acls:
+  - consumer: admin-user
+    group: admin
+
+  - consumer: api-client
+    group: client
+
+# Upstream - Load balancing configuration
+upstreams:
+  - name: nms-backend-lb
+    algorithm: round_robin
+    healthchecks:
+      active:
+        timeout: 1
+        concurrency: 10
+        http_path: /health
+        healthy:
+          interval: 0
+          successes: 0
+        unhealthy:
+          interval: 0
+          http_failures: 0
+          tcp_failures: 0
+          timeouts: 0
+    tags:
+      - backend
+      - load-balancer
+
+  - name: nms-backend-targets
+    targets:
+      - target: nms-backend:8080
+        weight: 100
